@@ -2,165 +2,166 @@ package com.example.findmyphone.service
 
 import android.app.Notification
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.example.findmyphone.data.LogEntity
-import com.example.findmyphone.data.Repository
-import com.example.findmyphone.data.SettingsRepository
+import com.example.findmyphone.AlarmActivity
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class NotificationListener : NotificationListenerService() {
 
     @Inject
-    lateinit var repository: Repository
-
-    @Inject
     lateinit var alarmManager: AlarmManager
 
     @Inject
     lateinit var dndManager: DndManager
-    
-    @Inject
-    lateinit var settingsRepository: SettingsRepository
 
-    private val serviceScope = CoroutineScope(Dispatchers.IO)
-    
+    @Inject
+    lateinit var triggerEngine: TriggerEngine
+
     private val stopAlarmReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == com.example.findmyphone.AlarmActivity.ACTION_STOP_ALARM) {
-                Log.d("NotificationListener", "Received stop alarm broadcast")
+            if (intent?.action == AlarmActivity.ACTION_STOP_ALARM) {
+                Log.d(TAG, "Received stop alarm broadcast")
                 alarmManager.stopAlarm()
+                dndManager.restoreAudioPolicy()
+                triggerEngine.cancelAlarmNotification()
             }
         }
     }
-    
+
     override fun onCreate() {
         super.onCreate()
-        Log.d("NotificationListener", "Service created, registering stop alarm receiver")
-        val filter = IntentFilter(com.example.findmyphone.AlarmActivity.ACTION_STOP_ALARM)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        activeInstance = this
+        val filter = IntentFilter(AlarmActivity.ACTION_STOP_ALARM)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(stopAlarmReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(stopAlarmReceiver, filter)
         }
     }
-    
+
     override fun onDestroy() {
         super.onDestroy()
-        Log.d("NotificationListener", "Service destroyed, unregistering receiver")
-        try {
-            unregisterReceiver(stopAlarmReceiver)
-        } catch (e: Exception) {
-            Log.e("NotificationListener", "Error unregistering receiver", e)
+        if (activeInstance === this) {
+            activeInstance = null
         }
-        Log.w("NotificationListener", "❌ NotificationListener DESTROYED")
+        _isConnected.value = false
+        runCatching { unregisterReceiver(stopAlarmReceiver) }
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
         super.onNotificationPosted(sbn)
 
-        val packageName = sbn.packageName
-        val extras = sbn.notification.extras
-        val title = extras.getString(Notification.EXTRA_TITLE) ?: ""
-        val text = extras.getString(Notification.EXTRA_TEXT) ?: ""
+        val packageName = sbn.packageName ?: return
+        if (packageName == this.packageName) return
+        if ((sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
-        Log.d("NotificationListener", "Notification from $packageName: $title - $text")
+        val extractedContent = extractNotificationText(sbn.notification)
+        if (extractedContent.isBlank()) return
 
-        // Get keywords from SettingsRepository
-        serviceScope.launch {
-            val triggerKeyword = settingsRepository.alarmKeyword.first()
-            val locateKeyword = settingsRepository.locateKeyword.first()
-            
-            Log.d("NotificationListener", "Checking keywords: alarm='$triggerKeyword', locate='$locateKeyword'")
+        triggerEngine.processIncomingMessage(source = packageName, content = extractedContent)
+    }
 
-            if (title.contains(triggerKeyword, ignoreCase = true) || text.contains(triggerKeyword, ignoreCase = true)) {
-                Log.d("NotificationListener", "Trigger keyword '$triggerKeyword' detected!")
-                triggerAlarm(packageName, "$title: $text", triggerKeyword)
-            } else if (title.contains(locateKeyword, ignoreCase = true) || text.contains(locateKeyword, ignoreCase = true)) {
-                Log.d("NotificationListener", "Locate keyword '$locateKeyword' detected!")
-                triggerLocate(packageName, "$title: $text", locateKeyword)
+    private fun extractNotificationText(notification: Notification): String {
+        val parts = mutableListOf<String>()
+
+        fun addUnique(value: CharSequence?) {
+            val str = value?.toString()?.trim().orEmpty()
+            if (str.isNotEmpty() && !parts.contains(str)) {
+                parts.add(str)
             }
         }
+
+        fun extractFromBundle(extras: Bundle?) {
+            if (extras == null) return
+            addUnique(extras.getCharSequence(Notification.EXTRA_TITLE))
+            addUnique(extras.getCharSequence(Notification.EXTRA_TITLE_BIG))
+            addUnique(extras.getCharSequence(Notification.EXTRA_TEXT))
+            addUnique(extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            addUnique(extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            addUnique(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
+            addUnique(extras.getCharSequence(Notification.EXTRA_INFO_TEXT))
+
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { line ->
+                addUnique(line)
+            }
+
+            // Use untyped getParcelableArray to avoid Android 13 ClassCastException on Parcelable[] -> Bundle[]
+            @Suppress("DEPRECATION")
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.forEach { item ->
+                val bundle = item as? Bundle ?: return@forEach
+                addUnique(bundle.getCharSequence("sender"))
+                addUnique(bundle.getCharSequence("text"))
+            }
+
+            @Suppress("DEPRECATION")
+            extras.getParcelableArray(Notification.EXTRA_HISTORIC_MESSAGES)?.forEach { item ->
+                val bundle = item as? Bundle ?: return@forEach
+                addUnique(bundle.getCharSequence("text"))
+            }
+        }
+
+        extractFromBundle(notification.extras)
+        addUnique(notification.tickerText)
+        notification.publicVersion?.let { pub ->
+            extractFromBundle(pub.extras)
+        }
+
+        return parts.joinToString(" | ")
     }
 
-    private fun triggerAlarm(packageName: String, message: String, keyword: String) {
-        Log.d("NotificationListener", "Triggering alarm...")
-        
-        // Set max volume and disable DND
-        dndManager.setMaxVolume()
-        
-        // Start alarm sound
-        alarmManager.startAlarm()
-        
-        // Launch full-screen alarm activity
-        val intent = Intent(this, com.example.findmyphone.AlarmActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        startActivity(intent)
-        
-        // Log the event
-        CoroutineScope(Dispatchers.IO).launch {
-            repository.addLog(
-                LogEntity(
-                    timestamp = System.currentTimeMillis(),
-                    triggerType = "ALARM",
-                    keyword = keyword,
-                    sourceApp = packageName,
-                    messageContent = message,
-                    actionTaken = "Alarm triggered",
-                    locationData = null
-                )
-            )
-        }
-    }
-
-    private fun triggerLocate(packageName: String, message: String, keyword: String) {
-        Log.d("NotificationListener", "Triggering locate...")
-        
-        // Log the event
-        CoroutineScope(Dispatchers.IO).launch {
-            repository.addLog(
-                LogEntity(
-                    timestamp = System.currentTimeMillis(),
-                    triggerType = "LOCATE",
-                    keyword = keyword,
-                    sourceApp = packageName,
-                    messageContent = message,
-                    actionTaken = "Location request triggered",
-                    locationData = null
-                )
-            )
-        }
-        
-        // Enqueue LocateWorker
-        Log.d("NotificationListener", "Enqueuing LocateWorker (Expedited)...")
-        val workRequest = androidx.work.OneTimeWorkRequestBuilder<com.example.findmyphone.worker.LocateWorker>()
-            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-            
-        androidx.work.WorkManager.getInstance(this).enqueue(workRequest)
-        Log.d("NotificationListener", "LocateWorker enqueued successfully")
-    }
-    
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.i("NotificationListener", "✅ NotificationListener CONNECTED - Service is active and listening")
+        activeInstance = this
+        _isConnected.value = true
+        Log.i(TAG, "NotificationListener connected (listening to all apps)")
     }
-    
+
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        Log.w("NotificationListener", "⚠️ NotificationListener DISCONNECTED - Service stopped!")
-        // The system will automatically try to reconnect
+        _isConnected.value = false
+        Log.w(TAG, "NotificationListener disconnected — requesting rebind")
+        runCatching {
+            requestRebind(ComponentName(this, NotificationListener::class.java))
+        }
+    }
+
+    companion object {
+        private const val TAG = "NotificationListener"
+
+        @Volatile
+        private var activeInstance: NotificationListener? = null
+
+        private val _isConnected = MutableStateFlow(false)
+        val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+        fun ensureBound(context: Context) {
+            if (_isConnected.value) return
+            runCatching {
+                requestRebind(ComponentName(context, NotificationListener::class.java))
+            }
+        }
+
+        fun requestDisableDnd(): Boolean? {
+            val instance = activeInstance ?: return null
+            return runCatching {
+                instance.requestInterruptionFilter(INTERRUPTION_FILTER_ALL)
+                true
+            }.getOrDefault(false)
+        }
     }
 }

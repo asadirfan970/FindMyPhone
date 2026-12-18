@@ -1,46 +1,100 @@
 package com.example.findmyphone.ui.screens
 
 import android.Manifest
-import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.LocationSearching
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.navigation.NavController
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.rememberMultiplePermissionsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.findmyphone.service.AntiTheftAdminReceiver
+import com.example.findmyphone.service.PermissionChecker
+import com.example.findmyphone.service.SecurityStatus
+import com.example.findmyphone.ui.theme.ShieldEmerald
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PermissionsScreen(navController: NavController) {
+fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    
-    // Refresh permissions state when returning to app
-    var refreshTrigger by remember { mutableStateOf(0) }
-    
+    val permissionChecker = remember(context) { PermissionChecker(context.applicationContext) }
+
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf(SecurityStatus.EMPTY) }
+
+    LaunchedEffect(refreshTrigger) {
+        status = withContext(Dispatchers.IO) {
+            permissionChecker.getSecurityStatus()
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -48,49 +102,32 @@ fun PermissionsScreen(navController: NavController) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val permissionsState = rememberMultiplePermissionsState(
-        permissions = buildList {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.SEND_SMS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    )
-    
-    // Check special permissions status
-    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val isDndGranted = remember(refreshTrigger) { 
-        notificationManager.isNotificationPolicyAccessGranted 
+    val singlePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshTrigger++
     }
-    
-    val isOverlayGranted = remember(refreshTrigger) {
-        Settings.canDrawOverlays(context)
-    }
-    
-    // Check notification listener access
-    val isNotificationListenerGranted = remember(refreshTrigger) {
-        val enabledListeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        enabledListeners != null && enabledListeners.contains(context.packageName)
+
+    val activityResultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshTrigger++
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Permissions", fontWeight = FontWeight.Bold) },
+                title = { Text("Permissions & Guards", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -98,13 +135,14 @@ fun PermissionsScreen(navController: NavController) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     )
@@ -118,146 +156,204 @@ fun PermissionsScreen(navController: NavController) {
                         Icon(
                             Icons.Default.Info,
                             contentDescription = null,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(28.dp),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            "Grant all permissions for full functionality",
+                            "Readiness: ${status.scorePercent}% • Grant runtime and special permissions so alarms, GPS, and lock guards work reliably.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
             }
-            
+
             item {
                 Text(
-                    "Basic Permissions",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            
-            item {
-                PermissionCard(
-                    title = "Location",
-                    description = "Required to send your location when device is lost",
-                    icon = Icons.Default.LocationOn,
-                    isGranted = permissionsState.allPermissionsGranted,
-                    onRequest = { permissionsState.launchMultiplePermissionRequest() }
+                    "Runtime Permissions",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
-            // Background Location (Android 10+)
+            item {
+                PermissionCard(
+                    title = "Precise Location",
+                    description = "Required to locate your device when lost",
+                    icon = Icons.Default.LocationOn,
+                    isGranted = status.locationGranted,
+                    onRequest = {
+                        singlePermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                )
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 item {
                     SpecialPermissionCard(
                         title = "Background Location",
-                        description = "Required to find device when screen is locked. Select 'Allow all the time' in settings.",
+                        description = "Open App Permissions -> Location -> Select 'Allow all the time' for locked-screen tracking",
                         icon = Icons.Default.LocationSearching,
-                        isGranted = false, // Hard to check programmatically without complex logic, assume user needs to check
+                        isGranted = status.backgroundLocationGranted,
                         onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                try {
-                                    val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {
-                                    val intent = Intent(Settings.ACTION_SETTINGS)
-                                    context.startActivity(intent)
-                                }
-                            } else {
-                                val intent = Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    android.net.Uri.fromParts("package", context.packageName, null)
-                                )
-                                context.startActivity(intent)
-                            }
+                            val intent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)
+                            )
+                            runCatching { context.startActivity(intent) }
                         }
                     )
                 }
             }
-            
+
             item {
                 PermissionCard(
-                    title = "SMS",
-                    description = "Required to send location via SMS",
+                    title = "SMS (Send, Receive & SIM)",
+                    description = "Required to detect SMS keywords directly and reply with GPS coordinates across SIM slots",
                     icon = Icons.AutoMirrored.Filled.Message,
-                    isGranted = permissionsState.allPermissionsGranted,
-                    onRequest = { permissionsState.launchMultiplePermissionRequest() }
+                    isGranted = status.smsGranted,
+                    onRequest = {
+                        singlePermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.SEND_SMS,
+                                Manifest.permission.RECEIVE_SMS,
+                                Manifest.permission.READ_PHONE_STATE
+                            )
+                        )
+                    }
                 )
             }
-            
-            item {
-                PermissionCard(
-                    title = "Notifications",
-                    description = "Required to show alerts and status",
-                    icon = Icons.Default.Notifications,
-                    isGranted = permissionsState.allPermissionsGranted,
-                    onRequest = { permissionsState.launchMultiplePermissionRequest() }
-                )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item {
+                    PermissionCard(
+                        title = "Post Notifications",
+                        description = "Required on Android 13+ for protection status & full-screen alarm alerts",
+                        icon = Icons.Default.Notifications,
+                        isGranted = status.postNotificationsGranted,
+                        onRequest = {
+                            singlePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                        }
+                    )
+                }
             }
-            
+
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Special Permissions",
-                    style = MaterialTheme.typography.titleLarge,
+                    "Special System Permissions",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
-            
+
             item {
                 SpecialPermissionCard(
-                    title = "Notification Access",
-                    description = "Required to listen for trigger keywords in notifications",
+                    title = "Accessibility Lock Guard",
+                    description = "Required to block Control Panel (Quick Settings) & Power Menu on lock screen",
+                    icon = Icons.Default.AccessibilityNew,
+                    isGranted = status.accessibilityEnabled,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }
+                )
+            }
+
+            item {
+                SpecialPermissionCard(
+                    title = "Notification Listener Access",
+                    description = "Required to detect emergency alarm & locate keywords in incoming notifications",
                     icon = Icons.Default.NotificationsActive,
-                    isGranted = isNotificationListenerGranted,
+                    isGranted = status.notificationListenerEnabled,
                     onClick = {
-                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        context.startActivity(intent)
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
                     }
                 )
             }
-            
+
             item {
                 SpecialPermissionCard(
-                    title = "Do Not Disturb Access",
-                    description = "Required to override DND mode and play alarm",
+                    title = "Do Not Disturb Override",
+                    description = "Required to unmute your phone and sound alarm even in silent/DND mode",
                     icon = Icons.Default.DoNotDisturb,
-                    isGranted = isDndGranted,
+                    isGranted = status.dndAccessGranted,
                     onClick = {
-                        val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                        context.startActivity(intent)
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        }
                     }
                 )
             }
-            
+
             item {
                 SpecialPermissionCard(
                     title = "Display Over Other Apps",
-                    description = "Required to show alarm screen over all apps",
+                    description = "Improves alarm screen visibility over lock screen & other apps",
                     icon = Icons.Default.Layers,
-                    isGranted = isOverlayGranted,
+                    isGranted = status.overlayGranted,
                     onClick = {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             "package:${context.packageName}".toUri()
                         )
-                        context.startActivity(intent)
+                        runCatching { context.startActivity(intent) }
                     }
                 )
             }
-            
+
             item {
                 SpecialPermissionCard(
-                    title = "Battery Optimization",
-                    description = "Disable battery optimization to ensure the app runs 24/7 in background",
+                    title = "Unrestricted Battery Usage",
+                    description = "Prevents Android from killing background monitoring & lock guards",
                     icon = Icons.Default.BatteryChargingFull,
-                    isGranted = false, // Cannot easily check "ignored" status without permission
+                    isGranted = status.batteryOptimizationIgnored,
                     onClick = {
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        context.startActivity(intent)
+                        val directIntent = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            "package:${context.packageName}".toUri()
+                        )
+                        runCatching { context.startActivity(directIntent) }.onFailure {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }
+                        }
+                    }
+                )
+            }
+
+            item {
+                SpecialPermissionCard(
+                    title = "Device Admin (Anti-Uninstall)",
+                    description = "Prevents unauthorized users from uninstalling Find My Phone",
+                    icon = Icons.Default.AdminPanelSettings,
+                    isGranted = status.deviceAdminEnabled,
+                    onClick = {
+                        val adminComponent = ComponentName(context, AntiTheftAdminReceiver::class.java)
+                        if (status.deviceAdminEnabled) {
+                            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                            dpm.removeActiveAdmin(adminComponent)
+                            refreshTrigger++
+                        } else {
+                            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                                putExtra(
+                                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                    "Prevents unauthorized uninstallation of Find My Phone."
+                                )
+                            }
+                            activityResultLauncher.launch(intent)
+                        }
                     }
                 )
             }
@@ -277,13 +373,12 @@ fun PermissionCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isGranted) 
-                MaterialTheme.colorScheme.tertiaryContainer 
-            else 
-                MaterialTheme.colorScheme.surfaceVariant
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            if (isGranted) ShieldEmerald.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        )
     ) {
         Row(
             modifier = Modifier
@@ -293,44 +388,28 @@ fun PermissionCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                        if (isGranted) 
-                            MaterialTheme.colorScheme.tertiary 
-                        else 
-                            MaterialTheme.colorScheme.surface
+                        if (isGranted) ShieldEmerald.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isGranted) 
-                        MaterialTheme.colorScheme.onTertiary 
-                    else 
-                        MaterialTheme.colorScheme.onSurface
+                    tint = if (isGranted) ShieldEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(modifier = Modifier.width(10.dp))
             if (isGranted) {
-                Icon(
-                    Icons.Default.CheckCircle,
-                    contentDescription = "Granted",
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
+                Icon(Icons.Default.CheckCircle, contentDescription = "Granted", tint = ShieldEmerald)
             } else {
                 FilledTonalButton(onClick = onRequest) {
                     Text("Grant")
@@ -351,13 +430,12 @@ fun SpecialPermissionCard(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isGranted) 
-                MaterialTheme.colorScheme.tertiaryContainer 
-            else 
-                MaterialTheme.colorScheme.secondaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            if (isGranted) ShieldEmerald.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        )
     ) {
         Row(
             modifier = Modifier
@@ -367,50 +445,30 @@ fun SpecialPermissionCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                        if (isGranted) 
-                            MaterialTheme.colorScheme.tertiary 
-                        else 
-                            MaterialTheme.colorScheme.secondary
+                        if (isGranted) ShieldEmerald.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.primaryContainer
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isGranted) 
-                        MaterialTheme.colorScheme.onTertiary 
-                    else 
-                        MaterialTheme.colorScheme.onSecondary
+                    tint = if (isGranted) ShieldEmerald else MaterialTheme.colorScheme.primary
                 )
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(modifier = Modifier.width(10.dp))
             if (isGranted) {
-                Icon(
-                    Icons.Default.CheckCircle,
-                    contentDescription = "Granted",
-                    tint = MaterialTheme.colorScheme.tertiary
-                )
+                Icon(Icons.Default.CheckCircle, contentDescription = "Granted", tint = ShieldEmerald)
             } else {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = "Open Settings",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                Icon(Icons.Default.ChevronRight, contentDescription = "Open Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

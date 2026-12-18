@@ -6,34 +6,37 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- Foreground service is critical for maintaining NotificationListener service that monitors
-         notifications for emergency keywords to trigger alarm and location sharing features -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Foreground services for persistent anti-theft monitoring and location recovery -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
         tools:ignore="ForegroundServicePermission" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Location permissions (no maxSdkVersion cap so Android 14/15/16+ works properly) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Background location access is critical for the app's core "Find My Phone" functionality.
-         When a user loses their phone, they can send a keyword via SMS/notification from another device.
-         The app must access location even when the phone screen is locked or app is in background
-         to send the device's location to emergency contacts, enabling the user to recover their lost device.
-         This is the primary purpose of this application. -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
-        android:maxSdkVersion="33" />
-    <!-- SMS permission is core functionality for sending device location to emergency contacts.
-         This is NOT used for advertising or analytics. When the locate keyword is detected,
-         the app sends an SMS with GPS coordinates to user-configured emergency contacts only.
-         This is essential for the "Find My Phone" feature. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- Emergency SMS alerting & direct SMS keyword fallback -->
     <uses-permission android:name="android.permission.SEND_SMS"
         tools:ignore="SmsUsage" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS"
+        tools:ignore="SmsUsage" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
@@ -45,7 +48,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.FindMyPhone">
-        
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -55,10 +58,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        
+
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:excludeFromRecents="true"
@@ -75,10 +79,66 @@
             </intent-filter>
         </service>
 
+        <!-- Accessibility Service for Lock Screen Quick Settings & Power Menu Guard -->
+        <service
+            android:name=".service.AntiTheftAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Device Admin Receiver for Anti-Uninstall Protection -->
+        <receiver
+            android:name=".service.AntiTheftAdminReceiver"
+            android:description="@string/device_admin_description"
+            android:exported="true"
+            android:label="@string/device_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Boot Receiver to restart protection service after device reboot -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Direct SMS Trigger Receiver (works even if notifications are hidden/suppressed) -->
+        <receiver
+            android:name=".service.SmsTriggerReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".service.ForegroundService"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="anti_theft_monitoring" />
+        </service>
 
         <!-- Explicitly declare WorkManager's foreground service to add 'location' type -->
         <service

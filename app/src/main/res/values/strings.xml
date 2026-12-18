@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Find My Phone</string>
+    <string name="accessibility_service_label">Find My Phone Lock Guard</string>
+    <string name="accessibility_service_description">Protects your locked phone by blocking unauthorized access to Quick Settings (Control Panel) and the Power Menu so thieves cannot turn off network, airplane mode, or shut down your device.</string>
+    <string name="device_admin_label">Find My Phone Anti-Uninstall</string>
+    <string name="device_admin_description">Prevents unauthorized uninstallation of Find My Phone and helps protect your device while locked.</string>
 </resources>

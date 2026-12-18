@@ -1,190 +1,87 @@
-# Find My Phone (Android)
+# Find My Phone (Android Anti-Theft & Recovery Suite)
 
-Find My Phone is an Android app that listens for incoming notifications and triggers actions based on configurable keywords. The app can trigger a loud alarm and override Do Not Disturb mode, and it can also locate the device and send the location to a set of emergency contacts via SMS.
-
----
-
-## 🚀 Key Features
-
-- Keyword Alarm
-  - Detects custom keyword (default: "ASAD") in notifications and starts a loud alarm (overrides DND and sets maximum volume).
-- Device Locator
-  - Detects a different keyword (default: "FINDME") and attempts to fetch high accuracy device location.
-  - Sends an SMS containing a Google Maps link with the coordinates to configured emergency contacts.
-- Background Monitoring
-  - Uses a NotificationListener to continuously monitor incoming notifications even when the app is closed.
-  - A foreground service and WorkManager (Hilt-backed) maintain background tasks and long-running work.
-- Local Logs and Storage
-  - Activity and trigger logs are stored in a Room database.
-  - User preferences are stored in DataStore (keywords, contacts).
-- Jetpack Compose UI
-  - Modern Compose screens for Dashboard, Settings, Permissions, and Logs.
-- Dependency Injection & Worker Integration
-  - Hilt for DI and HiltWorkerFactory integration with WorkManager.
+Find My Phone is a modern Android anti-theft, lock-screen protection, and remote recovery application built with Kotlin, Jetpack Compose, Hilt, Room, and WorkManager. It monitors incoming messages across all apps (WhatsApp, Instagram, Telegram, SMS, etc.) for configurable trigger keywords, overrides Do Not Disturb to sound a loud alarm, tracks and texts the device's GPS location to emergency contacts, and blocks unauthorized lock-screen tampering.
 
 ---
 
-## 📁 Project Structure (Overview)
+## Key Features
 
-- `app/` - Android application module
-  - `src/main/java/com/example/findmyphone` - Main Kotlin source
-    - `service/` - AlarmManager, ForegroundService, NotificationListener, DndManager, SmsHelper, LocationHelper
-    - `worker/` - `LocateWorker` (WorkManager job for locating & sending SMS)
-    - `data/` - Room entities/DAO, Repository, DataStore-based `SettingsRepository`
-    - `ui/` - Jetpack Compose UI screens and `MainViewModel`
-    - `MainActivity.kt`, `AlarmActivity.kt`, and `FindMyPhoneApp.kt` (HiltApplication)
-  - `AndroidManifest.xml` - application metadata and permissions
-  - `build.gradle.kts` - dependencies and plugin setup
+- **Universal Keyword Alarm**
+  - Monitors incoming notifications across **all apps** (WhatsApp, Instagram, Telegram, Messenger, Gmail, SMS, etc.) and direct incoming SMS (`SmsTriggerReceiver`) for the configured alarm keyword (default: `ASAD`).
+  - Turns **Do Not Disturb (DND) OFF** via both `NotificationManager` and `NotificationListenerService`, maximizes alarm/ring/media volumes (restoring previous volumes on stop while keeping DND off), enables vibration, and opens a full-screen lock-screen `AlarmActivity`.
+- **Resilient Device Locator & Dual-SIM SMS Recovery**
+  - Detects the locate keyword (default: `FINDME`) via notifications or direct SMS and runs immediately via `TriggerEngine` (with `PARTIAL_WAKE_LOCK`) or `LocateWorker`.
+  - Fetches live GPS/network coordinates in parallel using Google Play Services `FusedLocationProviderClient` and native `LocationManager` (`GPS`, `NETWORK`, `PASSIVE`) with automatic last-known location fallback.
+  - Sends a compact single-part GSM-7 SMS containing a Google Maps link, accuracy, and battery percentage to all emergency contacts, with Dual-SIM fallback and carrier `PendingIntent` delivery verification.
+- **Lock Screen Control Panel & Power Menu Guard**
+  - Powered by `AntiTheftAccessibilityService` + `KeyguardManager`:
+    - **Control Panel Lock**: Automatically collapses Quick Settings and the notification shade when accessed on the lock screen so thieves cannot toggle Wi-Fi, Mobile Data, or Airplane Mode.
+    - **Power Menu Guard (Anti-Shutdown / Anti-Restart)**: Detects and dismisses the Power Off / Restart menu (`GlobalActions`) while locked (or always, if configured).
+    - **Tamper Response**: Logs blocked attempts in Room DB and optionally triggers an anti-tamper alarm or sends an emergency SMS alert.
+- **App Security PIN & Anti-Uninstall**
+  - Optional 4–8 digit Security PIN (salted SHA-256 hash in DataStore) to lock the app and optionally require PIN entry before silencing an active alarm.
+  - Optional **Device Admin** (`AntiTheftAdminReceiver`) to prevent unauthorized one-tap uninstallation.
+- **120Hz Smooth Jetpack Compose UI**
+  - Requests peak display refresh rate (`enablePeakRefreshRate()`) for 120Hz/144Hz devices.
+  - 4-tab `HorizontalPager` navigation (**Shield**, **Lock Guard**, **Logs**, **Settings**) plus smooth animated **Permissions & Guards** and **Diagnostics & Testing** screens, with System / Light / Dark themes.
+- **Boot Persistence & Activity Audit Logs**
+  - `BootReceiver` restarts `ForegroundService` and rebinds `NotificationListener` after device reboot.
+  - Room database logs alarm triggers, location dispatches (with clickable Maps links), and blocked tamper attempts with category filters (`All`, `Alarm`, `Locate`, `Tamper`).
 
 ---
 
-## 🛠️ Build & Run (Development)
+## Project Structure
 
-Requirements
-- Android Studio (recommended) or command-line Gradle
-- Android SDK (compileSdk 36) and corresponding platform tools
-- A device/emulator with Play Services for Fused Location or split fallback to last known location
+- `app/src/main/java/com/example/findmyphone/`
+  - `MainActivity.kt`, `AlarmActivity.kt`, `FindMyPhoneApp.kt`
+  - `data/` — `AppDatabase`, `LogDao`, `LogEntity`, `Repository`, `SettingsRepository` (DataStore)
+  - `di/` — `AppModule` (Hilt)
+  - `service/` — `TriggerEngine`, `NotificationListener`, `SmsTriggerReceiver`, `AntiTheftAccessibilityService`, `AntiTheftAdminReceiver`, `BootReceiver`, `ForegroundService`, `AlarmManager`, `DndManager`, `LocationHelper`, `SmsHelper`, `PermissionChecker`
+  - `worker/` — `LocateWorker`
+  - `ui/` — `MainViewModel`, `DisplayUtils`, `components/`, `screens/`, `theme/`, `viewmodels/`
 
-Build (Windows PowerShell)
+---
+
+## Build & Run
+
+### Requirements
+- Android Studio or command-line Gradle (`JDK 17+`, `compileSdk 36`, `minSdk 26`, `targetSdk 36`)
+- Android SDK Platform 36
+
+### Build Commands (Windows PowerShell)
 ```powershell
+# Run unit tests
+.\gradlew.bat testDebugUnitTest
+
 # Build debug APK
 .\gradlew.bat assembleDebug
 
-# Install (if device/emulator connected)
+# Install on connected device/emulator
 adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Run and Debug
-- Open `app` module in Android Studio, run app on your device/emulator.
-- Check logcat for relevant tags (e.g., `NotificationListener`, `LocateWorker`)
+---
 
-Test Quick ADB Commands (to grant normal permissions only):
-```powershell
-# Replace com.example.findmyphone with applicationId if changed
-adb shell pm grant com.example.findmyphone android.permission.ACCESS_FINE_LOCATION
-adb shell pm grant com.example.findmyphone android.permission.SEND_SMS
-adb shell pm grant com.example.findmyphone android.permission.POST_NOTIFICATIONS
-```
+## Permissions & Device Setup
 
-Note: Some permissions & features need manual activation via system settings (notification listener, Do Not Disturb access, overlay permission, background location on Android 10+).
+Open **Permissions & Guards** inside the app after installing to configure:
+- **Precise & Background Location** (`Allow all the time`) — required for locating the phone while locked.
+- **SMS (Send, Receive & SIM)** — required for direct SMS keyword fallback and Dual-SIM emergency replies.
+- **Notification Listener Access** — required to detect keywords across WhatsApp, Instagram, Telegram, SMS, and other apps.
+- **Accessibility Lock Guard** — required to block Quick Settings (Control Panel) and the Power Menu on the lock screen.
+- **Do Not Disturb Override** — required to turn off DND mode when the emergency alarm triggers.
+- **Display Over Other Apps & Unrestricted Battery** — ensures alarm screens and background monitoring stay reliable.
+- **Device Admin (Optional)** — protects the app against easy uninstallation.
 
 ---
 
-## ⚙️ Permissions & Why They Are Needed
+## Limitations & Notes
 
-- BIND_NOTIFICATION_LISTENER_SERVICE - required for NotificationListener to monitor notifications.
-- SEND_SMS - to send SMS messages to emergency contacts.
-- ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION / ACCESS_BACKGROUND_LOCATION - required to fetch location (background for Android 10+).
-- FOREGROUND_SERVICE - to run background monitoring reliably.
-- POST_NOTIFICATIONS - to display notifications on Android 13+.
-- WAKE_LOCK - to ensure the device wakes for full-screen alarm activity when triggered.
-- MODIFY_AUDIO_SETTINGS / ACCESS_NOTIFICATION_POLICY - to set maximum volume and override DND when alarm plays.
-- SYSTEM_ALERT_WINDOW - used to show the alarm screen over lock screen on some OS versions (special permission).
-
-Important: Some of these permissions are special or require user action. Guide users to the `Permissions` screen in-app to open settings for Notification access, DND access, Overlay permission, or Battery optimization settings.
+- **Hardware Force-Restart**: On non-rooted Android devices, Accessibility Service blocks software Quick Settings and the software Power Menu dialog; a 10–15 second hardware power-button hold (chipset/bootloader reset) cannot be blocked by standard user apps.
+- **App Lock Previews**: Messaging apps with built-in App/Fingerprint Lock that redact notification text to `"New message"` hide keywords from `NotificationListener`; keep notification content previews enabled for trigger apps.
 
 ---
 
-## 🧠 How It Works (Flow)
+## Author
 
-1. The NotificationListener monitors incoming notifications on the device.
-2. If a notification's title or text contains the configured "alarm keyword" (default: "ASAD"), the app:
-   - Logs the event (Room)
-   - Uses `DndManager` to set max volume and override DND (if permitted)
-   - Starts the alarm via `AlarmManager` (MediaPlayer)
-   - Launches `AlarmActivity` as a full-screen activity (turns screen on and shows over lock)
-3. If a notification contains the configured "locate keyword" (default: "FINDME"), the app:
-   - Logs the event (Room)
-   - Enqueues `LocateWorker` via WorkManager
-   - `LocateWorker` fetches the current location using `LocationHelper` (FusedLocationProvider)
-   - Sends SMS messages with a Google Maps link to the list of emergency contacts using `SmsHelper`
-
----
-
-## 💡 Usage
-
-1. Install the app on your device/emulator.
-2. Open the app and go to `Permissions` → Grant Location (Allow all the time if required), SMS and Notification access.
-3. Go `Settings` to set your ``Alarm Keyword`` and ``Locate Keyword`` and add emergency contacts.
-4. Ensure DND override, display over other apps and battery optimizations are handled for intended behavior.
-5. Test with the `Test` screen or by creating a notification (e.g., send an SMS to yourself or use another app to post a notification with the trigger keyword).
-
----
-
-## 📦 Architecture & Libraries
-
-- Kotlin + Jetpack Compose (UI)
-- Hilt (DI)
-- Room (Local DB for logs)
-- WorkManager (LocateWorker for background work)
-- DataStore (Preferences)
-- Play Services Location (Fused Location Provider)
-- Gson (JSON for contact storage)
-- Accompanist (permissions UI)
-
----
-
-## ⚠️ Limitations & Notes
-
-- Location accuracy depends on device GPS availability, network and battery settings.
-- Background location and some permissions require manual user approval and OS-specific handling (Android 10+ nuances). The app provides UI to guide users to settings.
-- `SEND_SMS` is a sensitive permission; on Android 6+ the user must grant it.
-- Sending SMS from device may incur costs depending on carrier plans.
-
----
-
-## 🧪 Triggering & Testing Examples
-
-- Trigger an Alarm
-  - Send an SMS (or create a notification) containing the `Alarm Keyword` (default: `ASAD`) — for example: "ASAD panic". When the device receives this notification, the app will attempt to start the alarm and launch the full-screen alarm UI.
-- Trigger Locate
-  - Send a message (or notification) containing the `Locate Keyword` (default: `FINDME`). The app will attempt to fetch the current location and send an SMS with a Google Maps link to all configured emergency contacts.
-
-Tips for tests:
-- Use another device or your own SMS app to send a message containing the keywords.
-- The NotificationListener reads notification title and text; the presence of the keyword in either field triggers the action.
-
----
-
-## 🧰 Troubleshooting & Notes
-
-- NotificationListener not active: Visit `Permissions` → `Notification Access` and toggle the permission. The `Dashboard` status card displays if the listener is enabled.
-- If SMS sending fails: Verify `SEND_SMS` permission is granted and check physical device capabilities (some emulators cannot send SMS).
-- Location errors: Ensure location services are enabled and permissions are set (background location for Android 10+). The app may attempt last known location if GPS is off.
-- Alarm not audible: Confirm Do Not Disturb permission is granted, try setting Maximum Volume in Settings, and check the alarm sound and media volume.
-- Background work reliability: Device-specific battery optimizations can prevent work from running. Use the `Permissions` screen to add the app to ignore battery optimizations.
-
----
-
-## 🧪 How to Test
-
-- Use the `Test` screen in the app for simulated behavior.
-- Use ADB or other apps to trigger a notification containing keyword text to see how NotificationListener responds.
-- Check `Logcat` and the `Logs` screen in-app for history of triggers.
-
----
-
-## 🔧 Development Notes
-
-- Hilt's `@HiltWorker` is used with WorkManager — ensure the Hilt WorkerFactory is configured in `FindMyPhoneApp`.
-- For CI or Gradle tasks, `minSdk` is 26 and `compileSdk` is 36 as defined in `app/build.gradle.kts`.
-
----
-
-## 📄 License
-
-The project does not include an explicit license file. If you intend to publish this repository, consider adding a `LICENSE` (for example MIT, Apache-2.0) and update `README.md` accordingly.
-
----
-
-## 👋 Contributing
-
-Welcome contributions! If you want to add features or fix issues:
-- Fork the repository
-- Create a feature branch
-- Run `./gradlew.bat assembleDebug` and make sure changes build
-- Open a PR with a clear description of changes
-
----
-
-If you want a shorter or different README flavor (great GitHub summary, badges, or a CHANGELOG), tell me and I’ll adapt it. 
+- **Asad Irfan** — [Portfolio](https://metabizsolutions.github.io/asadirfan/)

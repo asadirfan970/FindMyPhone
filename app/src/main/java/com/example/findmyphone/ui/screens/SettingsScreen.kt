@@ -1,32 +1,78 @@
-@file:Suppress("UNUSED_VARIABLE")
-
 package com.example.findmyphone.ui.screens
 
-import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.NavController
+import com.example.findmyphone.data.AppSettings
 import com.example.findmyphone.data.SettingsRepository
+import com.example.findmyphone.data.ThemeMode
+import com.example.findmyphone.ui.components.GuardToggleCard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -37,81 +83,89 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
-    
-    val alarmKeyword = settingsRepository.alarmKeyword.stateIn(
+
+    val settings = settingsRepository.settings.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "ASAD"
+        initialValue = AppSettings()
     )
-    
-    val locateKeyword = settingsRepository.locateKeyword.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = "FINDME"
-    )
-    
-    val contacts = settingsRepository.contacts.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-    
+
     fun setAlarmKeyword(keyword: String) {
-        viewModelScope.launch {
-            settingsRepository.setAlarmKeyword(keyword)
-        }
+        viewModelScope.launch { settingsRepository.setAlarmKeyword(keyword) }
     }
-    
+
     fun setLocateKeyword(keyword: String) {
-        viewModelScope.launch {
-            settingsRepository.setLocateKeyword(keyword)
-        }
+        viewModelScope.launch { settingsRepository.setLocateKeyword(keyword) }
     }
-    
+
     fun addContact(phoneNumber: String) {
-        viewModelScope.launch {
-            settingsRepository.addContact(phoneNumber)
-        }
+        viewModelScope.launch { settingsRepository.addContact(phoneNumber) }
     }
-    
+
     fun removeContact(phoneNumber: String) {
-        viewModelScope.launch {
-            settingsRepository.removeContact(phoneNumber)
-        }
+        viewModelScope.launch { settingsRepository.removeContact(phoneNumber) }
+    }
+
+    fun setMaxVolumeEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setMaxVolumeEnabled(enabled) }
+    }
+
+    fun setOverrideDndEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setOverrideDndEnabled(enabled) }
+    }
+
+    fun setVibrateOnAlarm(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setVibrateOnAlarm(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsRepository.setThemeMode(mode) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel = hiltViewModel()) {
-    val alarmKeyword by viewModel.alarmKeyword.collectAsState()
-    val locateKeyword by viewModel.locateKeyword.collectAsState()
-    val contacts by viewModel.contacts.collectAsState()
-    
-    var showKeywordDialog by remember { mutableStateOf(false) }
-    var editingKeywordType by remember { mutableStateOf("") }
+fun SettingsScreen(
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
+    val settings by viewModel.settings.collectAsState()
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+
+    var editingKeywordType by remember { mutableStateOf<String?>(null) }
     var showAddContactDialog by remember { mutableStateOf(false) }
-    
-    @Suppress("UNUSED_VARIABLE")
+
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickContact()
-    ) @Suppress("UNUSED_PARAMETER") { uri ->
-        // Handle contact selection
-        // Note: This requires additional implementation to extract phone number from URI
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val contactUri = result.data?.data ?: return@rememberLauncherForActivityResult
+            runCatching {
+                context.contentResolver.query(
+                    contactUri,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val number = cursor.getString(0)
+                        if (!number.isNullOrBlank()) {
+                            viewModel.addContact(number)
+                        }
+                    }
+                }
+            }
+        }
     }
-    
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -119,44 +173,38 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel = 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Text(
-                    "Keywords",
-                    style = MaterialTheme.typography.titleLarge,
+                    "Trigger Keywords",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
-            
+
             item {
                 SettingCard(
                     title = "Alarm Keyword",
-                    description = "Current: \"$alarmKeyword\"",
+                    description = "Current: \"${settings.alarmKeyword}\" (triggers siren & lock screen alert)",
                     icon = Icons.AutoMirrored.Filled.VolumeUp,
-                    onClick = {
-                        editingKeywordType = "alarm"
-                        showKeywordDialog = true
-                    }
+                    onClick = { editingKeywordType = "alarm" }
                 )
             }
-            
+
             item {
                 SettingCard(
                     title = "Locate Keyword",
-                    description = "Current: \"$locateKeyword\"",
+                    description = "Current: \"${settings.locateKeyword}\" (replies with GPS map link via SMS)",
                     icon = Icons.Default.LocationOn,
-                    onClick = {
-                        editingKeywordType = "locate"
-                        showKeywordDialog = true
-                    }
+                    onClick = { editingKeywordType = "locate" }
                 )
             }
-            
+
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -164,31 +212,43 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel = 
                 ) {
                     Text(
                         "Emergency Contacts",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    IconButton(onClick = { showAddContactDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Contact")
+                    Row {
+                        IconButton(
+                            onClick = {
+                                val pickIntent = Intent(
+                                    Intent.ACTION_PICK,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                                )
+                                runCatching { contactPickerLauncher.launch(pickIntent) }
+                            }
+                        ) {
+                            Icon(Icons.Default.Contacts, contentDescription = "Pick from Contacts")
+                        }
+                        IconButton(onClick = { showAddContactDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Contact Manually")
+                        }
                     }
                 }
             }
-            
-            if (contacts.isEmpty()) {
+
+            if (settings.contacts.isEmpty()) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
+                                .padding(24.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "No contacts added yet",
+                                "No contacts added. Tap + or the Contacts icon above.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -196,62 +256,104 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel = 
                     }
                 }
             } else {
-                items(contacts) { contact ->
+                items(settings.contacts, key = { it }) { contact ->
                     ContactCard(
                         phoneNumber = contact,
                         onRemove = { viewModel.removeContact(contact) }
                     )
                 }
             }
-            
+
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Alarm Settings",
-                    style = MaterialTheme.typography.titleLarge,
+                    "Alarm Behavior",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
-            
+
             item {
-                @Suppress("ASSIGNED_BUT_NEVER_ACCESSED")
-                var maxVolume by remember { mutableStateOf(true) }
-                SwitchSettingCard(
+                GuardToggleCard(
                     title = "Maximum Volume",
-                    description = "Set volume to maximum when alarm triggers",
+                    subtitle = "Force alarm & media streams to maximum volume, then restore on stop",
                     icon = Icons.AutoMirrored.Filled.VolumeUp,
-                    checked = maxVolume,
-                    onCheckedChange = { maxVolume = it }
+                    checked = settings.maxVolumeEnabled,
+                    onCheckedChange = { viewModel.setMaxVolumeEnabled(it) }
                 )
             }
-            
+
             item {
-                @Suppress("ASSIGNED_BUT_NEVER_ACCESSED")
-                var overrideDnd by remember { mutableStateOf(true) }
-                SwitchSettingCard(
+                GuardToggleCard(
                     title = "Override Do Not Disturb",
-                    description = "Play alarm even in DND mode",
+                    subtitle = "Temporarily bypass DND & silent mode when alarm triggers",
                     icon = Icons.Default.DoNotDisturb,
-                    checked = overrideDnd,
-                    onCheckedChange = { overrideDnd = it }
+                    checked = settings.overrideDndEnabled,
+                    onCheckedChange = { viewModel.setOverrideDndEnabled(it) }
                 )
             }
-            
+
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                GuardToggleCard(
+                    title = "Vibrate on Alarm",
+                    subtitle = "Pulse device vibration continuously while alarm is active",
+                    icon = Icons.Default.Vibration,
+                    checked = settings.vibrateOnAlarm,
+                    onCheckedChange = { viewModel.setVibrateOnAlarm(it) }
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "About",
-                    style = MaterialTheme.typography.titleLarge,
+                    "Appearance",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
             }
-            
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            "App Theme",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = settings.themeMode == mode,
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                ThemeMode.SYSTEM -> "System"
+                                                ThemeMode.LIGHT -> "Light"
+                                                ThemeMode.DARK -> "Dark"
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 ) {
                     Column(
                         modifier = Modifier
@@ -262,48 +364,54 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel = 
                         Icon(
                             Icons.Default.PhoneAndroid,
                             contentDescription = null,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(40.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("Find My Phone v2.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "Find My Phone",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Version 1.0",
-                            style = MaterialTheme.typography.bodyMedium,
+                            "Developed by ASAD IRFAN",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    uriHandler.openUri("https://metabizsolutions.github.io/asadirfan/")
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Developer Portfolio")
+                        }
                     }
                 }
             }
         }
     }
-    
-    if (showKeywordDialog) {
+
+    editingKeywordType?.let { type ->
+        val otherKeyword = if (type == "alarm") settings.locateKeyword else settings.alarmKeyword
         KeywordEditDialog(
-            currentKeyword = if (editingKeywordType == "alarm") alarmKeyword else locateKeyword,
-            onDismiss = { showKeywordDialog = false },
+            title = if (type == "alarm") "Edit Alarm Keyword" else "Edit Locate Keyword",
+            currentKeyword = if (type == "alarm") settings.alarmKeyword else settings.locateKeyword,
+            forbiddenKeyword = otherKeyword,
+            onDismiss = { editingKeywordType = null },
             onSave = { newKeyword ->
-                if (editingKeywordType == "alarm") {
-                    viewModel.setAlarmKeyword(newKeyword)
-                } else {
-                    viewModel.setLocateKeyword(newKeyword)
-                }
-                @Suppress("ASSIGNED_BUT_NEVER_ACCESSED")
-                showKeywordDialog = false
+                if (type == "alarm") viewModel.setAlarmKeyword(newKeyword)
+                else viewModel.setLocateKeyword(newKeyword)
+                editingKeywordType = null
             }
         )
     }
-    
+
     if (showAddContactDialog) {
         AddContactDialog(
             onDismiss = { showAddContactDialog = false },
-            onAdd = { phoneNumber ->
-                viewModel.addContact(phoneNumber)
-                @Suppress("ASSIGNED_BUT_NEVER_ACCESSED")
+            onAdd = { phone ->
+                viewModel.addContact(phone)
                 showAddContactDialog = false
             }
         )
@@ -317,43 +425,34 @@ fun ContactCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.tertiary),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiary
-                )
+                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Text(
                 text = phoneNumber,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onRemove) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Remove",
-                    tint = MaterialTheme.colorScheme.error
-                )
+                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -365,25 +464,29 @@ fun AddContactDialog(
     onAdd: (String) -> Unit
 ) {
     var phoneNumber by remember { mutableStateOf("") }
-    
+    val normalized = SettingsRepository.normalizePhone(phoneNumber)
+    val isValid = normalized.isNotEmpty()
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Emergency Contact") },
         text = {
             OutlinedTextField(
                 value = phoneNumber,
-                onValueChange = @Suppress("ASSIGNED_BUT_NEVER_ACCESSED") { phoneNumber = it },
+                onValueChange = { phoneNumber = it },
                 label = { Text("Phone Number") },
-                placeholder = { Text("+1234567890") },
+                placeholder = { Text("+923001234567") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
+                isError = phoneNumber.isNotBlank() && !isValid,
+                supportingText = if (phoneNumber.isNotBlank() && !isValid) {
+                    { Text("Enter at least 7 digits") }
+                } else null,
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            TextButton(
-                onClick = { if (phoneNumber.isNotBlank()) onAdd(phoneNumber) },
-                enabled = phoneNumber.isNotBlank()
-            ) {
+            TextButton(onClick = { onAdd(normalized) }, enabled = isValid) {
                 Text("Add")
             }
         },
@@ -405,10 +508,9 @@ fun SettingCard(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     ) {
         Row(
             modifier = Modifier
@@ -418,116 +520,56 @@ fun SettingCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.secondary),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondary
-                )
+                Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        }
-    }
-}
-
-@Composable
-fun SwitchSettingCard(
-    title: String,
-    description: String,
-    icon: ImageVector,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.tertiaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 fun KeywordEditDialog(
+    title: String,
     currentKeyword: String,
+    forbiddenKeyword: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
     var keyword by remember { mutableStateOf(currentKeyword) }
-    
+    val trimmed = keyword.trim().uppercase()
+    val tooShort = trimmed.length < 2
+    val collides = trimmed.equals(forbiddenKeyword.trim(), ignoreCase = true)
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Keyword") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = keyword,
-                onValueChange = @Suppress("ASSIGNED_BUT_NEVER_ACCESSED") { keyword = it.uppercase() },
-                label = { Text("Keyword") },
+                onValueChange = { keyword = it.uppercase() },
+                label = { Text("Keyword (min 2 chars)") },
                 singleLine = true,
+                isError = tooShort || collides,
+                supportingText = when {
+                    tooShort -> { { Text("Keyword must be at least 2 characters") } }
+                    collides -> { { Text("Must differ from your other trigger keyword") } }
+                    else -> null
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            TextButton(onClick = { onSave(keyword) }) {
+            TextButton(onClick = { onSave(trimmed) }, enabled = !tooShort && !collides) {
                 Text("Save")
             }
         },
